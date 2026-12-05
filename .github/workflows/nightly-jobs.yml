@@ -73,7 +73,8 @@ jobs:
       GOOGLE_DRIVE_REFRESH_TOKEN: ${{ secrets.GOOGLE_DRIVE_REFRESH_TOKEN }}
       GOOGLE_DRIVE_FOLDER_ID: ${{ secrets.GOOGLE_DRIVE_FOLDER_ID }}
       BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
-      BACKUP_DIR: ${{ runner.temp }}/backups
+      # A plain path: the `runner` context isn't available in job-level env.
+      BACKUP_DIR: /tmp/chalkboard-backups
       BACKUP_KEEP: "14" # copies kept in Google Drive
       BACKUP_TO_DRIVE: "True"
     steps:
