@@ -1,12 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider, useLocation } from "react-router";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ME_KEY } from "@/features/auth/session";
 import type { User } from "@/lib/api/types";
+import { API, fail, http, setupMockServer } from "@/test/render";
 
-import { RequireAuth } from "./guards";
+import { FullPageLoader, RequireAuth, SLOW_START_MS } from "./guards";
 
 function user(role: User["role"]): User {
   return { id: 1, first_name: "Test", last_name: "User", role } as User;
@@ -17,9 +18,10 @@ function LoginProbe() {
   return <p>login page {location.search}</p>;
 }
 
-function renderAt(path: string, me: User | null) {
+function renderAt(path: string, me: User | null | undefined) {
   const queryClient = new QueryClient();
-  queryClient.setQueryData(ME_KEY, me);
+  // undefined = not known yet: the guard runs the real start-up check.
+  if (me !== undefined) queryClient.setQueryData(ME_KEY, me);
   const router = createMemoryRouter(
     [
       { path: "/login", element: <LoginProbe /> },
@@ -66,5 +68,42 @@ describe("RequireAuth", () => {
   it("keeps parents out of the staff area", () => {
     renderAt("/staff", user("PORTAL"));
     expect(screen.getByRole("link", { name: "Go to my home" })).toHaveAttribute("href", "/portal");
+  });
+});
+
+describe("start-up while the server wakes up", () => {
+  const server = setupMockServer();
+  afterEach(() => vi.useRealTimers());
+
+  it("explains a slow start instead of looking broken", async () => {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    server.use(
+      http.post(`${API}/auth/token/refresh/`, async () => {
+        await gate; // a sleeping free-tier server takes its time
+        return fail(401, "TOKEN_NOT_VALID", "Not logged in.");
+      }),
+    );
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    renderAt("/staff", undefined);
+
+    await act(() => vi.advanceTimersByTimeAsync(SLOW_START_MS - 500));
+    expect(screen.queryByText(/Waking up the server/)).not.toBeInTheDocument();
+
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Waking up the server… this can take up to a minute.",
+    );
+
+    vi.useRealTimers();
+    release();
+    expect(await screen.findByText(/login page/)).toBeInTheDocument();
+  });
+
+  it("plain loading screens never mention the server", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    render(<FullPageLoader />);
+    await act(() => vi.advanceTimersByTimeAsync(SLOW_START_MS * 2));
+    expect(screen.queryByText(/Waking up the server/)).not.toBeInTheDocument();
   });
 });

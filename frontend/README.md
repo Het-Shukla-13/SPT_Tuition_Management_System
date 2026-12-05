@@ -40,6 +40,28 @@ cd ../backend; python manage.py spectacular --file ../frontend/openapi/schema.ya
 cd ../frontend; npm run api:types
 ```
 
+## Hosting on Cloudflare Pages (free)
+
+The live site runs on Cloudflare Pages; the full click-by-click setup is in
+`deploy/FREE_HOSTING.md` (on the backend branch). What lives here:
+
+- `functions/api/[[path]].ts`: a Pages Function that relays every `/api/*`
+  request to the Django backend on Render, so the browser only talks to the
+  Pages origin and the HttpOnly login cookies stay first-party (Safari blocks
+  cross-site cookies). Its header logic is in `proxy/forward.ts` (unit-tested;
+  type-checked with `tsconfig.functions.json` against the Workers types).
+- No `_redirects` file: Vite's build has no `404.html`, so Pages already serves
+  `index.html` for unknown paths (SPA deep links and reloads), and `/api/*`
+  always goes to the Function first.
+- `public/_headers`: basic security headers for the static pages.
+- While the start-up login check is slow (a sleeping free server), the loading
+  screen says "Waking up the server…", and `wakeServer()` pings the API at
+  start so it is awake by the time someone logs in.
+
+Pages settings: root directory `frontend`, build command `npm run build`,
+output directory `dist`. Variables: `BACKEND_ORIGIN` and `PROXY_SECRET`
+(runtime, for the Function), `VITE_GOOGLE_CLIENT_ID` (build time).
+
 ## Architecture
 
 ```

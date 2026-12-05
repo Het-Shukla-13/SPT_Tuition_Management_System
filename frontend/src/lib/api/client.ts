@@ -168,3 +168,12 @@ export const api = {
     return { blob: response.data, filename: match?.[1] ? decodeURIComponent(match[1]) : null };
   },
 };
+
+/**
+ * Fire-and-forget request at app start. On free hosting the server sleeps
+ * when unused and takes up to a minute to wake: this starts the wake-up while
+ * the user is still typing their password. Failures are irrelevant here.
+ */
+export function wakeServer(): void {
+  bare.get("health/", { timeout: 90_000 }).catch(() => undefined);
+}

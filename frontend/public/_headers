@@ -1,0 +1,7 @@
+# Cloudflare Pages response headers for the static app (not for /api/*,
+# which the Pages Function relays with the backend's own headers).
+/*
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
