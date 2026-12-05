@@ -23,6 +23,12 @@ Point it elsewhere with `VITE_API_PROXY_TARGET`.
 Dev-only previews (no login): `/dev/ui` (every shared component), `/dev/staff`,
 `/dev/portal`.
 
+Or run the whole app (database, backend, frontend) in Docker with one command
+from the repo root: `docker compose up --build`, then open http://localhost:8080
+(see "Run everything with Docker" in the root README). That uses this folder's
+`Dockerfile`: a production build served by nginx (`nginx.conf`), which relays
+`/api/` and `/admin/` to the backend container. Cloudflare Pages doesn't use it.
+
 ## Commands
 
 | Command             | What                                                            |
