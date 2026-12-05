@@ -19,10 +19,9 @@ services:
     # Free plan has no pre-deploy step: apply migrations (no-op when there are
     # none) and make sure the cache table exists, then start the API.
     # Migrations run without the per-query time limit.
-    dockerCommand: >-
-      sh -c "DB_STATEMENT_TIMEOUT_MS=0 python manage.py migrate --noinput
-      && DB_STATEMENT_TIMEOUT_MS=0 python manage.py createcachetable
-      && exec gunicorn config.wsgi:application --config gunicorn.conf.py"
+    # (backend/scripts/render_start.sh; Render keeps the quotes of an inline
+    # `sh -c "..."`, so the steps live in a script.)
+    dockerCommand: sh scripts/render_start.sh
     envVars:
       # ── Django ────────────────────────────────────────────────
       - key: DJANGO_SETTINGS_MODULE
