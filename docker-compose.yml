@@ -1,0 +1,90 @@
+# Local stack: the whole app on your own PC with one command.
+#
+#   browser ──8080──> frontend (nginx: built React app, /api/ proxy) ──> backend (gunicorn) ──> db
+#
+# Usage (from the repo root):
+#   docker compose up --build          # build + start everything (Ctrl+C stops)
+#   docker compose logs -f backend     # emails (invite links, login codes) print here
+#   docker compose down                # stop;  `down -v` also wipes the database
+# Optional settings (ports, Google client id, another database): copy
+# .env.example to .env next to this file. The backend reads backend/.env.
+#
+# Local use only. Remote hosting doesn't use this file: Render builds
+# backend/Dockerfile, Cloudflare Pages runs `npm run build`, and the self-hosted
+# server stack lives in deploy/docker-compose.yml.
+
+name: chalkboard
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-chalkboard}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-chalkboard}
+      POSTGRES_DB: ${POSTGRES_DB:-chalkboard}
+    volumes:
+      - pgdata:/var/lib/postgresql # PostgreSQL 18 images keep data under here
+    ports:
+      # 5433 on the host so it doesn't clash with a locally installed PostgreSQL.
+      - "${DB_PORT:-5433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-chalkboard} -d ${POSTGRES_DB:-chalkboard}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend # the same Dockerfile Render builds
+    env_file:
+      - path: backend/.env
+        required: false
+    environment:
+      # Development settings: emails and SMS codes print to the logs.
+      DJANGO_SETTINGS_MODULE: config.settings.development
+      # The db container by default; DOCKER_DATABASE_URL in .env points it
+      # elsewhere (e.g. your PostgreSQL on this PC via host.docker.internal).
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgres://${POSTGRES_USER:-chalkboard}:${POSTGRES_PASSWORD:-chalkboard}@db:5432/${POSTGRES_DB:-chalkboard}}
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,backend
+      CSRF_TRUSTED_ORIGINS: http://localhost:${FRONTEND_PORT:-8080},http://127.0.0.1:${FRONTEND_PORT:-8080}
+      FRONTEND_URL: http://localhost:${FRONTEND_PORT:-8080} # links in emails
+      DJANGO_ADMIN_URL: admin/ # the frontend container relays /admin/ here
+      DJANGO_SERVE_STATIC: "True" # admin / Swagger CSS via WhiteNoise
+      EMAIL_BACKEND: ${DOCKER_EMAIL_BACKEND:-django.core.mail.backends.console.EmailBackend}
+      SMS_BACKEND: apps.accounts.services.sms.ConsoleSMSBackend
+      # Plain http://localhost: cookies must not be HTTPS-only.
+      REFRESH_COOKIE_SECURE: "False"
+      PROXY_SHARED_SECRET: "" # only the Cloudflare Pages proxy sends it
+      TRUSTED_PROXY_COUNT: "1" # exactly one proxy (nginx) in front of Django
+      GUNICORN_TIMEOUT: "120" # large PDF uploads
+    # Apply new migrations on every start, then serve.
+    command: >-
+      sh -c "DB_STATEMENT_TIMEOUT_MS=0 python manage.py migrate --noinput
+      && python manage.py createcachetable
+      && exec gunicorn config.wsgi:application --config gunicorn.conf.py"
+    volumes:
+      - media:/app/media # uploads, unless Google Drive is set up in backend/.env
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # reach services on this PC (Linux too)
+    healthcheck: # the Dockerfile's check, polled more often; first migrate can be slow
+      test: ["CMD", "python", "scripts/healthcheck.py"]
+      interval: 10s
+      timeout: 5s
+      start_period: 120s
+      retries: 3
+    depends_on:
+      db: { condition: service_healthy }
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    depends_on:
+      backend: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  media:

@@ -11,6 +11,44 @@ fee ledgers, and admin/student dashboards.
 
 ---
 
+## Run everything with Docker
+
+One command from the repo root starts the database, the backend and the
+frontend (needs Docker Desktop running):
+
+```powershell
+docker compose up --build        # build + start; open http://localhost:8080
+docker compose up --build -d     # same, in the background
+docker compose logs -f backend   # backend logs: emails print here
+docker compose exec backend python manage.py createsuperuser   # the first ADMIN
+docker compose down              # stop (data is kept)
+docker compose down -v           # stop and wipe the database + uploads
+```
+
+| Container | What | On your PC |
+|---|---|---|
+| `db` | PostgreSQL 18 (data in the `pgdata` volume) | `localhost:5433` |
+| `backend` | `backend/Dockerfile` (gunicorn), development settings; applies migrations on every start | via the frontend |
+| `frontend` | `frontend/Dockerfile`: the built app on nginx, relays `/api/` and `/admin/` to the backend | http://localhost:8080 |
+
+- **Settings:** the backend reads `backend/.env` (see step 4 below), but the
+  compose file overrides the database (the `db` container), the allowed hosts
+  and `FRONTEND_URL` for this setup. Ports, the Google client ID and other
+  options go in an optional root `.env`: copy [`.env.example`](.env.example).
+- **Emails** (invite links, login codes) are not sent: they print in
+  `docker compose logs -f backend`.
+- **Use your existing local database** (with its test data) instead of the
+  `db` container: in the root `.env` set
+  `DOCKER_DATABASE_URL=postgres://tms_user:PASSWORD@host.docker.internal:5432/tms_db`,
+  then `docker compose up -d --build`. Migrations are applied to it on start.
+- **Uploads** go to the `media` volume, or to Google Drive if it's set up in
+  `backend/.env`.
+- Admin: http://localhost:8080/admin/ · Swagger: http://localhost:8080/api/docs/
+
+This is for local use only. Remote hosting doesn't use the root compose file:
+Render builds `backend/Dockerfile`, Cloudflare Pages runs `npm run build`, and
+the self-hosted server stack is `deploy/docker-compose.yml`.
+
 ## Backend: local setup (Windows / PowerShell)
 
 ### 1. Prerequisites
