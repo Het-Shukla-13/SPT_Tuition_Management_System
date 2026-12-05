@@ -62,6 +62,8 @@ MIDDLEWARE = [
     "apps.common.middleware.RequestIDMiddleware",
     "apps.common.middleware.RequestLoggingMiddleware",
     "apps.common.middleware.SecurityHeadersMiddleware",
+    # Free hosting: only requests relayed by the frontend's proxy get through.
+    "apps.common.middleware.ProxySecretMiddleware",
     "django.middleware.security.SecurityMiddleware",
     # (production.py inserts WhiteNoise here)
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -106,14 +108,23 @@ DATABASES["default"]["CONN_MAX_AGE"] = env.int("DB_CONN_MAX_AGE", default=60)
 DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
 # Fail fast instead of hanging: give up connecting after DB_CONNECT_TIMEOUT
 # seconds, and cancel any single query running longer than
-# DB_STATEMENT_TIMEOUT_MS (0 = no limit; migrations run with 0).
+# DB_STATEMENT_TIMEOUT_MS (0 = no limit and nothing is sent; migrations run with 0).
+# The limit travels as the libpq `options` startup parameter, which direct
+# PostgreSQL connections accept but PgBouncer-style poolers (e.g. Neon's
+# "-pooler" host) reject: with a pooler, set DB_STATEMENT_TIMEOUT_MS=0.
 _statement_timeout_ms = env.int("DB_STATEMENT_TIMEOUT_MS", default=30_000)
-DATABASES["default"].setdefault("OPTIONS", {}).update(
-    {
-        "connect_timeout": env.int("DB_CONNECT_TIMEOUT", default=5),
-        "options": f"-c statement_timeout={_statement_timeout_ms}",
-    }
-)
+_db_options = DATABASES["default"].setdefault("OPTIONS", {})
+_db_options["connect_timeout"] = env.int("DB_CONNECT_TIMEOUT", default=5)
+if _statement_timeout_ms > 0:
+    # Keep any `options` already given in DATABASE_URL (e.g. ?options=...).
+    _db_options["options"] = " ".join(
+        part
+        for part in (
+            _db_options.get("options", ""),
+            f"-c statement_timeout={_statement_timeout_ms}",
+        )
+        if part
+    )
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
@@ -195,6 +206,14 @@ MAX_UPLOAD_SIZE_MB = env.int("MAX_UPLOAD_SIZE_MB", default=20)
 # dev). Never set it higher than the real number of proxies: the extra entries
 # are client-controlled and would let anyone fake their IP past rate limits.
 TRUSTED_PROXY_COUNT = env.int("TRUSTED_PROXY_COUNT", default=0)
+
+# Free hosting (deploy/FREE_HOSTING.md): the browser only talks to the
+# frontend's Cloudflare Pages Function, which relays /api/* here with this
+# secret in the X-Proxy-Secret header. When set, every other request (except
+# the health checks) is refused, and the client IP the proxy reports in
+# X-Proxy-Client-IP replaces X-Forwarded-For, so the number of hops in between
+# (Cloudflare, Render's router) doesn't matter. Empty = off (Caddy/VM setup).
+PROXY_SHARED_SECRET = env("PROXY_SHARED_SECRET", default="")
 
 REST_FRAMEWORK = {
     "NUM_PROXIES": TRUSTED_PROXY_COUNT
@@ -377,6 +396,9 @@ SESSION_COOKIE_HTTPONLY = True
 
 # ─────────────────────────────────────────────────────────────
 # Email (OTP delivery). Console backend prints emails in development.
+# Production uses either SMTP (django.core.mail.backends.smtp.EmailBackend +
+# EMAIL_HOST...) or, where outbound SMTP ports are blocked (Render's free
+# tier), Brevo's HTTPS API: anymail.backends.brevo.EmailBackend + BREVO_API_KEY.
 # ─────────────────────────────────────────────────────────────
 EMAIL_BACKEND = env(
     "EMAIL_BACKEND", default="django.core.mail.backends.console.EmailBackend"
@@ -387,6 +409,10 @@ EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
 EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
 EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
 EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=10)
+ANYMAIL = {
+    "BREVO_API_KEY": env("BREVO_API_KEY", default=""),
+    "REQUESTS_TIMEOUT": EMAIL_TIMEOUT,
+}
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="no-reply@localhost")
 
 # ─────────────────────────────────────────────────────────────

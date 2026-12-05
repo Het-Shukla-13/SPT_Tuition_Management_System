@@ -75,6 +75,10 @@ Everything production needs lives in [`deploy/`](deploy/): `docker-compose.yml`
 CI (`.github/workflows/backend-ci.yml`) runs lint, tests, schema validation,
 `pip-audit` and a production image build on every pull request.
 
+Free hosting instead (Cloudflare Pages + Render + Neon, nightly jobs on
+GitHub Actions): [`deploy/FREE_HOSTING.md`](deploy/FREE_HOSTING.md), with
+`render.yaml` and `.github/workflows/nightly-jobs.yml`.
+
 ---
 
 ## Backend layout

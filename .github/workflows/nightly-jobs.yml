@@ -1,0 +1,135 @@
+# Nightly jobs for the free hosting setup (deploy/FREE_HOSTING.md).
+#
+# Render's free plan has no cron jobs and sleeps when idle, so the two jobs the
+# Docker setup's `scheduler` container runs (`manage.py run_scheduler`) run
+# here instead, against the Neon database:
+#   02:30 India time  backup_database        (pg_dump -> private Google Drive folder)
+#   03:15 India time  purge_expired_records  (old OTPs, ended sessions, expired tokens)
+#
+# Notes:
+# - GitHub runs scheduled workflows only from the DEFAULT branch (main), and
+#   may start them a few (sometimes 15+) minutes late.
+# - GitHub disables scheduled workflows in a public repo after 60 days without
+#   any commit; re-enable from the Actions tab if that happens.
+# - "Run workflow" on the Actions tab runs either job by hand.
+#
+# Repository secrets (Settings -> Secrets and variables -> Actions):
+#   DATABASE_URL                  Neon DIRECT connection string (?sslmode=require)
+#   GOOGLE_DRIVE_CLIENT_ID        \
+#   GOOGLE_DRIVE_CLIENT_SECRET     | same values as on Render; backups are
+#   GOOGLE_DRIVE_REFRESH_TOKEN     | uploaded to the private Drive folder
+#   GOOGLE_DRIVE_FOLDER_ID        /
+#   BACKUP_ENCRYPTION_PASSPHRASE  optional: also keep an ENCRYPTED copy as a
+#                                 workflow artifact for 7 days
+# Optional repository variable: PG_CLIENT_VERSION (default 18; must be >= the
+# Neon server's PostgreSQL version).
+
+name: Nightly jobs
+
+on:
+  schedule:
+    - cron: "0 21 * * *" # 02:30 IST (UTC+5:30) - backup
+    - cron: "45 21 * * *" # 03:15 IST - cleanup
+  workflow_dispatch:
+    inputs:
+      job:
+        description: Which job to run
+        type: choice
+        options: [backup_database, purge_expired_records]
+        default: backup_database
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-jobs
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: backend
+
+env:
+  DJANGO_SETTINGS_MODULE: config.settings.production
+  # Only to satisfy production settings; nothing here serves web requests or
+  # sends email.
+  DJANGO_ALLOWED_HOSTS: localhost
+  EMAIL_BACKEND: django.core.mail.backends.smtp.EmailBackend
+  DATABASE_URL: ${{ secrets.DATABASE_URL }}
+  DB_CONNECT_TIMEOUT: "20" # Neon may be waking up
+  DB_STATEMENT_TIMEOUT_MS: "0"
+  LOG_FORMAT: text
+
+jobs:
+  backup:
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '0 21 * * *')
+      || (github.event_name == 'workflow_dispatch' && inputs.job == 'backup_database')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GOOGLE_DRIVE_CLIENT_ID: ${{ secrets.GOOGLE_DRIVE_CLIENT_ID }}
+      GOOGLE_DRIVE_CLIENT_SECRET: ${{ secrets.GOOGLE_DRIVE_CLIENT_SECRET }}
+      GOOGLE_DRIVE_REFRESH_TOKEN: ${{ secrets.GOOGLE_DRIVE_REFRESH_TOKEN }}
+      GOOGLE_DRIVE_FOLDER_ID: ${{ secrets.GOOGLE_DRIVE_FOLDER_ID }}
+      BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+      BACKUP_DIR: ${{ runner.temp }}/backups
+      BACKUP_KEEP: "14" # copies kept in Google Drive
+      BACKUP_TO_DRIVE: "True"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Refuse to run without somewhere private to keep the dump
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::The DATABASE_URL secret is not set."; exit 1
+          fi
+          if [ -z "$GOOGLE_DRIVE_REFRESH_TOKEN" ] && [ -z "$BACKUP_ENCRYPTION_PASSPHRASE" ]; then
+            echo "::error::Set the GOOGLE_DRIVE_* secrets (or BACKUP_ENCRYPTION_PASSPHRASE): the runner's disk is thrown away after the job."
+            exit 1
+          fi
+
+      - uses: ./.github/actions/backend-setup
+        with:
+          pg-client-version: ${{ vars.PG_CLIENT_VERSION || '18' }}
+
+      - name: Back up the database
+        run: python manage.py backup_database
+
+      - name: Encrypt the dump for the artifact copy
+        if: env.BACKUP_ENCRYPTION_PASSPHRASE != ''
+        run: |
+          mkdir -p "$RUNNER_TEMP/encrypted"
+          for dump in "$BACKUP_DIR"/db-backup-*.dump; do
+            printf '%s' "$BACKUP_ENCRYPTION_PASSPHRASE" | gpg --batch --yes \
+              --pinentry-mode loopback --passphrase-fd 0 --symmetric \
+              --cipher-algo AES256 \
+              --output "$RUNNER_TEMP/encrypted/$(basename "$dump").gpg" "$dump"
+          done
+
+      # The repository is public: artifacts are visible to any signed-in
+      # GitHub user, so only the encrypted file is ever uploaded.
+      - name: Keep the encrypted copy for 7 days
+        if: env.BACKUP_ENCRYPTION_PASSPHRASE != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: db-backup-encrypted-${{ github.run_id }}
+          path: ${{ runner.temp }}/encrypted/*.gpg
+          retention-days: 7
+          if-no-files-found: error
+
+  purge:
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '45 21 * * *')
+      || (github.event_name == 'workflow_dispatch' && inputs.job == 'purge_expired_records')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/backend-setup
+        with:
+          install-pg-client: "false"
+
+      - name: Delete expired records
+        run: python manage.py purge_expired_records

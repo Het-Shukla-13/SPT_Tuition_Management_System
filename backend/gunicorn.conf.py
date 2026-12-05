@@ -9,7 +9,9 @@ CPU. 2 workers x 4 threads = 8 requests at once, using at most 8 DB connections.
 
 import os
 
-bind = "0.0.0.0:8000"
+# Render (and similar platforms) tell the app which port to listen on via $PORT;
+# the Docker Compose stack leaves it unset and Caddy talks to port 8000.
+bind = f"0.0.0.0:{os.environ.get('PORT') or '8000'}"
 worker_class = "gthread"
 workers = int(os.environ.get("GUNICORN_WORKERS", "2"))
 threads = int(os.environ.get("GUNICORN_THREADS", "4"))
@@ -23,7 +25,7 @@ keepalive = 5
 max_requests = 2000
 max_requests_jitter = 200
 
-# Only Caddy can reach this port (it isn't published), so trust its
+# Only the platform proxy (Caddy, or Render's router) can reach this port, so trust its
 # X-Forwarded-* headers. Django's own TRUSTED_PROXY_COUNT decides client IPs.
 forwarded_allow_ips = "*"
 

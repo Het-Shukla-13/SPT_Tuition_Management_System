@@ -177,6 +177,16 @@ class TestBackupCommand:
         assert env["PGPASSWORD"] == password
         assert all(password not in part for part in cmd)
 
+    def test_sslmode_from_database_url_is_passed_to_pg_dump(self):
+        run, calls = _fake_pg()
+        options = {**connection.settings_dict.get("OPTIONS", {}), "sslmode": "require"}
+        with (
+            mock.patch.object(backups.subprocess, "run", side_effect=run),
+            mock.patch.dict(connection.settings_dict, {"OPTIONS": options}),
+        ):
+            call_command("backup_database", stdout=StringIO())
+        assert calls[0][1]["PGSSLMODE"] == "require"
+
     def test_keeps_only_the_newest(self, tmp_path):
         for name in [
             "db-backup-20260101-000000.dump",

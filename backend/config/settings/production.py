@@ -8,9 +8,23 @@ proxy terminates TLS and sets X-Forwarded-Proto).
 from django.core.exceptions import ImproperlyConfigured
 
 from .base import *  # noqa: F403
-from .base import ALLOWED_HOSTS, EMAIL_BACKEND, MIDDLEWARE, SECRET_KEY, STORAGES, env
+from .base import (
+    ALLOWED_HOSTS,
+    ANYMAIL,
+    EMAIL_BACKEND,
+    MIDDLEWARE,
+    SECRET_KEY,
+    STORAGES,
+    env,
+)
 
 DEBUG = False
+
+# Render sets RENDER_EXTERNAL_HOSTNAME (e.g. spt-backend.onrender.com): that is
+# the Host its health checks and the frontend's proxy use, so always allow it.
+_render_host = env("RENDER_EXTERNAL_HOSTNAME", default="")
+if _render_host and _render_host not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS = [*ALLOWED_HOSTS, _render_host]
 
 # WhiteNoise serves static files (admin CSS, Swagger assets) directly from
 # the app server; it must sit right after SecurityMiddleware.
@@ -30,8 +44,11 @@ if len(SECRET_KEY) < 50 or SECRET_KEY.startswith("django-insecure"):
 _DEV_BACKENDS = ("console", "locmem", "filebased", "dummy")
 if any(name in EMAIL_BACKEND.lower() for name in _DEV_BACKENDS):
     raise ImproperlyConfigured(
-        "EMAIL_BACKEND must be a real (SMTP) backend in production."
+        "EMAIL_BACKEND must be a real backend in production (SMTP, or "
+        "anymail.backends.brevo.EmailBackend for Brevo's HTTPS API)."
     )
+if "anymail.backends.brevo" in EMAIL_BACKEND.lower() and not ANYMAIL["BREVO_API_KEY"]:
+    raise ImproperlyConfigured("BREVO_API_KEY must be set to send email via Brevo.")
 # No SMS provider yet: phone OTP fails cleanly instead of printing codes.
 SMS_BACKEND = env(
     "SMS_BACKEND", default="apps.accounts.services.sms.DisabledSMSBackend"
