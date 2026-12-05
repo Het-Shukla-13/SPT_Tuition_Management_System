@@ -23,6 +23,12 @@ Point it elsewhere with `VITE_API_PROXY_TARGET`.
 Dev-only previews (no login): `/dev/ui` (every shared component), `/dev/staff`,
 `/dev/portal`.
 
+Or run the whole app (database, backend, frontend) in Docker with one command
+from the repo root: `docker compose up --build`, then open http://localhost:8080
+(see "Run everything with Docker" in the root README). That uses this folder's
+`Dockerfile`: a production build served by nginx (`nginx.conf`), which relays
+`/api/` and `/admin/` to the backend container. Cloudflare Pages doesn't use it.
+
 ## Commands
 
 | Command             | What                                                            |
@@ -39,6 +45,28 @@ After a backend API change, export the schema and regenerate the types:
 cd ../backend; python manage.py spectacular --file ../frontend/openapi/schema.yaml
 cd ../frontend; npm run api:types
 ```
+
+## Hosting on Cloudflare Pages (free)
+
+The live site runs on Cloudflare Pages; the full click-by-click setup is in
+`deploy/FREE_HOSTING.md` (on the backend branch). What lives here:
+
+- `functions/api/[[path]].ts`: a Pages Function that relays every `/api/*`
+  request to the Django backend on Render, so the browser only talks to the
+  Pages origin and the HttpOnly login cookies stay first-party (Safari blocks
+  cross-site cookies). Its header logic is in `proxy/forward.ts` (unit-tested;
+  type-checked with `tsconfig.functions.json` against the Workers types).
+- No `_redirects` file: Vite's build has no `404.html`, so Pages already serves
+  `index.html` for unknown paths (SPA deep links and reloads), and `/api/*`
+  always goes to the Function first.
+- `public/_headers`: basic security headers for the static pages.
+- While the start-up login check is slow (a sleeping free server), the loading
+  screen says "Waking up the server…", and `wakeServer()` pings the API at
+  start so it is awake by the time someone logs in.
+
+Pages settings: root directory `frontend`, build command `npm run build`,
+output directory `dist`. Variables: `BACKEND_ORIGIN` and `PROXY_SECRET`
+(runtime, for the Function), `VITE_GOOGLE_CLIENT_ID` (build time).
 
 ## Architecture
 
