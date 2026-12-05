@@ -1,0 +1,93 @@
+# Render Blueprint for the free hosting setup (deploy/FREE_HOSTING.md).
+# Render -> New -> Blueprint -> pick this repository. Render reads this file,
+# creates the web service and asks for every `sync: false` value (secrets are
+# typed into Render, never committed here).
+#
+# The Oracle VM / Docker Compose setup in deploy/ (RUNBOOK.md) is unaffected.
+
+services:
+  - type: web
+    name: spt-backend
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    autoDeploy: true
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /api/v1/health/
+    # Free plan has no pre-deploy step: apply migrations (no-op when there are
+    # none) and make sure the cache table exists, then start the API.
+    # Migrations run without the per-query time limit.
+    dockerCommand: >-
+      sh -c "DB_STATEMENT_TIMEOUT_MS=0 python manage.py migrate --noinput
+      && DB_STATEMENT_TIMEOUT_MS=0 python manage.py createcachetable
+      && exec gunicorn config.wsgi:application --config gunicorn.conf.py"
+    envVars:
+      # ── Django ────────────────────────────────────────────────
+      - key: DJANGO_SETTINGS_MODULE
+        value: config.settings.production
+      - key: DJANGO_SECRET_KEY # 50+ random characters (see FREE_HOSTING.md)
+        sync: false
+      # DJANGO_ALLOWED_HOSTS isn't needed: production settings add Render's
+      # RENDER_EXTERNAL_HOSTNAME (the *.onrender.com name) automatically.
+      - key: ENABLE_API_DOCS
+        value: "False"
+      - key: INSTITUTE_NAME
+        value: Sai Personal Tuitions
+      - key: FRONTEND_URL # https://<project>.pages.dev, for links in emails
+        sync: false
+      - key: LOG_FORMAT
+        value: json
+      - key: LOG_LEVEL
+        value: INFO
+
+      # ── Proxy (Cloudflare Pages Function in front) ────────────
+      - key: PROXY_SHARED_SECRET # same value as PROXY_SECRET in Cloudflare Pages
+        sync: false
+      # The proxy reports the visitor's IP itself (X-Proxy-Client-IP), so the
+      # hop count only matters if PROXY_SHARED_SECRET is empty. Keep 0.
+      - key: TRUSTED_PROXY_COUNT
+        value: "0"
+
+      # ── Database (Neon, direct connection string) ─────────────
+      - key: DATABASE_URL # postgresql://...neon.tech/neondb?sslmode=require
+        sync: false
+      - key: DB_CONNECT_TIMEOUT # Neon may need a few seconds to wake up
+        value: "15"
+      - key: DB_STATEMENT_TIMEOUT_MS # set to 0 if you ever use Neon's -pooler host
+        value: "30000"
+
+      # ── Email (Brevo HTTPS API; Render free blocks SMTP) ──────
+      - key: EMAIL_BACKEND
+        value: anymail.backends.brevo.EmailBackend
+      - key: BREVO_API_KEY
+        sync: false
+      - key: DEFAULT_FROM_EMAIL # e.g. Sai Personal Tuitions <you@gmail.com>, verified in Brevo
+        sync: false
+
+      # ── Google Sign-In and Drive ──────────────────────────────
+      - key: GOOGLE_OAUTH_CLIENT_ID
+        sync: false
+      - key: GOOGLE_DRIVE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_DRIVE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_DRIVE_REFRESH_TOKEN
+        sync: false
+      - key: GOOGLE_DRIVE_FOLDER_ID
+        sync: false
+
+      # ── Server (512 MB free instance) ─────────────────────────
+      - key: GUNICORN_WORKERS
+        value: "2"
+      - key: GUNICORN_THREADS
+        value: "4"
+      - key: GUNICORN_TIMEOUT # 20 MB uploads pass through Cloudflare first
+        value: "120"
+
+      # ── Optional error tracking ───────────────────────────────
+      - key: SENTRY_DSN # leave empty to disable
+        sync: false
+      - key: SENTRY_ENVIRONMENT
+        value: production
