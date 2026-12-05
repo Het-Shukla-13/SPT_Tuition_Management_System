@@ -50,6 +50,10 @@ def _connection_args() -> tuple[list[str], dict]:
         "PGPASSWORD": db.get("PASSWORD") or "",
         "PGCONNECT_TIMEOUT": "10",
     }
+    # Hosted databases (e.g. Neon) require TLS: pass DATABASE_URL's ?sslmode=.
+    sslmode = (db.get("OPTIONS") or {}).get("sslmode")
+    if sslmode:
+        env["PGSSLMODE"] = sslmode
     return args, env
 
 

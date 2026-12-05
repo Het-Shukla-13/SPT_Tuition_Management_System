@@ -12,7 +12,7 @@ import urllib.request
 
 host = (os.environ.get("DJANGO_ALLOWED_HOSTS") or "localhost").split(",")[0].strip()
 request = urllib.request.Request(
-    "http://127.0.0.1:8000/api/v1/health/ready/",
+    f"http://127.0.0.1:{os.environ.get('PORT') or '8000'}/api/v1/health/ready/",
     headers={"Host": host, "X-Forwarded-Proto": "https"},
 )
 try:

@@ -53,7 +53,7 @@ RUN DJANGO_SECRET_KEY=build-only-not-a-real-secret-0123456789abcdefghijklmnopqrs
     DATABASE_URL=postgres://build:build@build.invalid:5432/build \
     EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend \
     python manage.py collectstatic --noinput \
-    && mkdir -p /app/backups && chown app:app /app/backups
+    && mkdir -p /app/backups /app/media && chown app:app /app/backups /app/media
 
 USER app
 EXPOSE 8000

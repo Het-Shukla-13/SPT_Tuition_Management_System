@@ -4,6 +4,9 @@ How to run, update, back up and restore the backend in production. Works on
 any Linux server with Docker (Oracle Cloud, AWS Lightsail, DigitalOcean...).
 Commands run from the `deploy/` folder unless stated otherwise.
 
+No server? The free setup (Cloudflare Pages + Render + Neon, no Docker to
+run yourself) is in [FREE_HOSTING.md](FREE_HOSTING.md).
+
 ## What runs
 
 | Service | What it is | Notes |
