@@ -145,5 +145,18 @@ describe("errorEnvelope", () => {
       error_code: "NETWORK_ERROR",
       meta: null,
     });
+    expect(response.headers.get("X-Proxy-Error")).toBeNull();
+  });
+
+  it("tags the proxy's own failures so they differ from backend errors", () => {
+    const response = errorEnvelope(
+      504,
+      "NETWORK_ERROR",
+      "Can't reach the server.",
+      "upstream-unreachable",
+    );
+    expect(response.status).toBe(504);
+    expect(response.headers.get("X-Proxy-Error")).toBe("upstream-unreachable");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
   });
 });
