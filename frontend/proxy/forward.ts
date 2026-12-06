@@ -110,8 +110,22 @@ export function buildDownstreamHeaders(
   return headers;
 }
 
-/** The API's standard error envelope, for failures of the proxy itself. */
-export function errorEnvelope(status: number, errorCode: string, message: string): Response {
+/**
+ * Marks responses the proxy produced itself, so they can be told apart from
+ * errors the backend returned (for example a 502 from Render).
+ */
+export const PROXY_ERROR_HEADER = "X-Proxy-Error";
+
+/**
+ * The API's standard error envelope, for failures of the proxy itself.
+ * `proxyError` names the failure in the X-Proxy-Error header.
+ */
+export function errorEnvelope(
+  status: number,
+  errorCode: string,
+  message: string,
+  proxyError?: string,
+): Response {
   const body = {
     success: false,
     message,
@@ -122,6 +136,10 @@ export function errorEnvelope(status: number, errorCode: string, message: string
   };
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+      ...(proxyError ? { [PROXY_ERROR_HEADER]: proxyError } : {}),
+    },
   });
 }
