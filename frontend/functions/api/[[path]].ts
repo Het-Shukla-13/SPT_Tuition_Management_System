@@ -26,9 +26,10 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   const backendOrigin = env.BACKEND_ORIGIN?.trim();
   if (!backendOrigin) {
     return errorEnvelope(
-      502,
+      503,
       "PROXY_NOT_CONFIGURED",
       "The app isn't connected to its server yet. Please tell the institute office.",
+      "not-configured",
     );
   }
 
@@ -49,11 +50,15 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
       // Let the browser see redirects (rewritten to this origin), never follow them here.
       redirect: "manual",
     });
-  } catch {
+  } catch (error) {
+    // 504 (not 502) so monitors can tell "Cloudflare couldn't reach Render"
+    // apart from a 502 that Render itself returned. Shows in Pages real-time logs.
+    console.error("Proxy could not reach the backend:", error);
     return errorEnvelope(
-      502,
+      504,
       "NETWORK_ERROR",
       "Can't reach the server. Please try again in a minute.",
+      "upstream-unreachable",
     );
   }
 
